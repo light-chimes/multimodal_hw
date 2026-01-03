@@ -1,0 +1,139 @@
+\documentclass[10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage[margin=0.6in, top=0.6in, bottom=0.6in]{geometry} % 更紧凑的页边距
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue, allbordercolors={0 0 0}}
+\usepackage{algorithm} % 移除end行
+\usepackage{algpseudocode} % For Pseudocode style
+\usepackage{paralist} % 紧凑列表
+
+\newcommand{\logret}{\text{log\_return}}
+
+\title{\vspace{-0.5in}\textbf{Hidden Markov Model for Bitcoin Market Regime Identification}}
+\author{Xxx\\
+\small Yyy \\
+\small \texttt{Zzz}
+}
+\date{Dec 2025}
+
+\begin{document}
+\maketitle
+\vspace{-0.3in}
+
+\begin{abstract}
+This report details the application of a Hidden Markov Model (HMM) to identify three latent market regimes (Rally/Bubble, Bear/Correction, and Quiet/Sideways) within the day-level log returns of Bitcoin (BTC) historical data. The model captures distinct regimes based on their mean and volatility characteristics, providing a framework for financial time series analysis.
+\end{abstract}
+
+\vspace{-0.1in}
+\section{Dataset}
+\vspace{-0.05in}
+\begin{compactitem}
+    \item \textbf{Asset:} Bitcoin (BTC) historical market data. Historical bitcoin market data at 1-min intervals for select bitcoin exchanges where trading takes place. CSV files for select bitcoin exchanges for the time period of Jan 2012 to Present (Measured by UTC day), with minute to minute updates of OHLC (Open, High, Low, Close) and Volume in BTC.
+    \item \textbf{Link:} \url{https://www.kaggle.com/datasets/mczielinski/bitcoin-historical-data/data}
+    \item \textbf{Observation Sequence ($O$):} Day-level log returns ($r_t$) derived from OHLC prices.
+\end{compactitem}
+
+\section{Model Formulation and Parameters}
+A standard Discrete-Time, Continuous-Observation HMM is used. The observation $O_t$ is conditionally dependent on the latent state $q_t$.
+\begin{compactitem}
+    \item \textbf{Hidden States ($N$):} Set to $N=3$.
+    \item \textbf{Model Parameters ($\lambda$):} $\lambda = (\mathbf{\Pi}, \mathbf{A}, \mathbf{B})$.
+\end{compactitem}
+Specifically, trainable parameters are:
+\begin{compactitem}
+    \item \textbf{Initial State Probability ($\mathbf{\Pi}$):} $\pi_i = P(q_1 = i)$.
+    \item \textbf{State Transition Matrix ($\mathbf{A}$):} $a_{ij} = P(q_{t+1} = j | q_t = i)$.
+    \item \textbf{Emission Probability ($\mathbf{B}$):} Assumed to be a Univariate Gaussian Distribution $\mathcal{N}(\mu_j, \sigma_j^2)$ for the observation $o_t$ in state $j$.
+\end{compactitem}
+\vspace{-0.1in}
+
+\section{Algorithms and Inference}
+\begin{algorithm}[H]
+\caption{Baum-Welch Algorithm Summary}
+\label{Alg:BW}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Observation sequence $O = (o_1, \ldots, o_T)$, State count $N$
+\State \textbf{Output:} Optimized parameters $\lambda = (\mathbf{\Pi}, \mathbf{A}, \mathbf{B})$
+\While{Log-Likelihood has not converged}
+    \State \textbf{E-Step:} Compute Forward ($\alpha$) and Backward ($\beta$) probabilities; calculate $\gamma_t(i)$ and $\xi_t(i, j)$.
+    \State \textbf{M-Step: Update Parameters}
+    \State $\mathbf{\Pi}_{\text{new}} = \gamma_1$
+    \State $\mathbf{A}_{\text{new}} = \sum \xi_t / \sum \gamma_t$
+    \For{State $j=1$ to $N$}
+        \State $\mu_{j}^{\text{new}} = \frac{\sum_{t=1}^{T} [\gamma_t(j) \cdot o_t]}{\sum_{t=1}^{T} [\gamma_t(j)]}$
+        \State $(\sigma^2)_{j}^{\text{new}} = \frac{\sum_{t=1}^{T} [\gamma_t(j) \cdot (o_t - \mu_{j}^{\text{new}})^2]}{\sum_{t=1}^{T} [\gamma_t(j)]}$
+    \EndFor
+\EndWhile
+\State \textbf{Return} $\lambda$
+\end{algorithmic}
+\end{algorithm}
+\vspace{-0.05in}
+The HMM training relies on the Expectation-Maximization (EM) technique, and state decoding is performed using the Viterbi algorithm.
+
+\subsection{Model Training: Baum-Welch Algorithm (EM)}
+The Alg.\ref{Alg:BW} shows Baum-Welch algorithm, which iteratively maximizes the log-likelihood $\log P(O|\lambda)$.
+\vspace{-0.1in}
+
+\subsection{MAP Decoding: Viterbi Algorithm (Inference)}
+\label{sec:inference}
+The Alg.\ref{Alg:Viterbi} shows Viterbi algorithm, which performs the necessary \textbf{inference} to find the single most probable hidden state sequence $\mathbf{Q}^* = (q_1^*, \ldots, q_T^*)$ given the observation $O$ and the trained $\lambda$.
+
+\begin{algorithm}[H]
+\caption{Viterbi Algorithm Summary}
+\label{Alg:Viterbi}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Observation sequence $O$, Trained parameters $\lambda$
+\State \textbf{Output:} Most probable state sequence $\mathbf{Q}^*$
+\State \textbf{Initialization:} $\delta_1(i) = \pi_i \cdot B_i(o_1)$; $\psi_1(i) = 0$
+\State \textbf{Recursion:} $\delta_t(j) = \max_{i} [\delta_{t-1}(i) \cdot a_{ij}] \cdot B_j(o_t)$; $\psi_t(j) = \arg\max_{i} [\delta_{t-1}(i) \cdot a_{ij}]$
+\State \textbf{Termination \& Backtracking:} Find $q_T^*$ and trace back $q_t^* = \psi_{t+1}(q_{t+1}^*)$ for $t=T-1$ down to $1$.
+\State \textbf{Return} $\mathbf{Q}^*$
+\end{algorithmic}
+\end{algorithm}
+\vspace{-0.1in}
+
+\section{Results and Regime Identification}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.5\linewidth]{hmm.png} % Placeholder for figure
+    \caption{Log Likelihood convergence and learned state parameters of the model.}
+    \label{Img:Result}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Learned HMM State Parameters and Regime Naming}
+\label{Tab:Result}
+\label{tab:regimes}
+\begin{tabular}{lllll}
+\toprule
+\textbf{State} & \textbf{Mean ($\mu$)} & \textbf{Variance ($\sigma^2$)} & \textbf{Trend} & \textbf{Regime Name} \\
+\midrule
+\textbf{State 0} & High Positive (0.0238) & Largest (0.000726) & \textbf{Up} & \textbf{Rally/Bubble} \\
+\textbf{State 1} & Low Negative (-0.0097) & Large (0.000734) & \textbf{Down} & \textbf{Bear/Correction} \\
+\textbf{State 2} & Near Zero (0.0003) & Smallest (0.000106) & \textbf{Sideways} & \textbf{Quiet/Sideways} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\vspace{-0.05in}
+\subsection{Model Training Convergence}
+The training and inference result of the model is shown in Fig.\ref{Img:Result}. The Log Likelihood showed rapid convergence within $\sim 5$ iterations, stabilizing around 2360. This confirms the Baum-Welch algorithm successfully located a stable local optimum for the parameter set $\lambda$.
+
+\subsection{Learned State Statistics and Market Regimes}
+The learned Gaussian parameters for each hidden state (shown in Tab.\ref{Tab:Result}) provide a clear basis for naming the market regimes.
+
+\begin{compactitem}
+    \item \textbf{State 0 (Rally/Bubble):} Characterized by high expected return ($\mu > 0$) and highest volatility ($\sigma^2$). Represents a rapidly appreciating or volatile bull phase.
+    \item \textbf{State 1 (Bear/Correction):} Characterized by negative expected return ($\mu < 0$) and high volatility. Represents a sell-off or market correction phase.
+    \item \textbf{State 2 (Quiet/Sideways):} Characterized by near-zero expected return and the lowest volatility. Represents a period of low activity or consolidation.
+\end{compactitem}
+\vspace{-0.1in}
+
+\end{document}
